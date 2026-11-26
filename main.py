@@ -9,6 +9,7 @@ refuses to ship anything else.
 """
 
 import hashlib
+import os
 import sys
 from pathlib import Path
 
@@ -22,12 +23,32 @@ EXPECTED_SHA256 = "abcfe8017515a6cea7ce23cb25008b6bad276e69fd57b8dfdb9111d2b097a
 EXPECTED_BYTES = 155
 EXPECTED_CHARS = 151
 
-OUT_PATH = Path("/output/entry.txt")
+OUT_PATH = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")) / "entry.txt"
 
 
 def fail(message: str) -> "SystemExit":
     print(f"refusing to write entry: {message}", file=sys.stderr)
     return SystemExit(1)
+
+
+def verify(path, data):
+    """Read the written file back and confirm it is exactly `data`."""
+    try:
+        written = Path(path).read_bytes()
+    except OSError as exc:
+        print(f"cannot read back {path}: {exc}", file=sys.stderr)
+        return False
+    if written != data:
+        print("read-back differs from what was written", file=sys.stderr)
+        return False
+    if len(written) != EXPECTED_BYTES:
+        print(f"read-back is {len(written)} bytes, expected {EXPECTED_BYTES}",
+              file=sys.stderr)
+        return False
+    if hashlib.sha256(written).hexdigest() != EXPECTED_SHA256:
+        print("read-back sha256 mismatch", file=sys.stderr)
+        return False
+    return True
 
 
 def main() -> int:
@@ -47,9 +68,8 @@ def main() -> int:
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_bytes(data)
 
-    back = OUT_PATH.read_bytes()
-    if back != data:
-        raise fail("read-back differs from what was written")
+    if not verify(OUT_PATH, data):
+        raise fail("read-back verification failed")
 
     print(f"wrote {OUT_PATH} ({len(data)} bytes, {len(TEXT)} chars)")
     print(TEXT)
